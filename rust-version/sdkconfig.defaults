@@ -1,0 +1,13 @@
+# Rust often needs a bit of an extra main task stack size compared to C (the default is 3K)
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8000
+
+# Use USB-JTAG-Serial for console (ESP32-S3 native USB)
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# MQTT
+CONFIG_MQTT_PROTOCOL_311=y
+CONFIG_MQTT_TRANSPORT_SSL=y
+
+# mbedTLS - larger buffer for AWS IoT
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096

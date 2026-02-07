@@ -1,0 +1,25 @@
+# Certificates (sensitive)
+certs/*.pem
+certs/*.key
+
+# ESP-IDF build artifacts
+esp-idf-version/build/
+esp-idf-version/sdkconfig
+esp-idf-version/sdkconfig.old
+esp-idf-version/managed_components/
+esp-idf-version/dependencies.lock
+
+# Rust build artifacts
+rust-version/target/
+rust-version/.embuild/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db

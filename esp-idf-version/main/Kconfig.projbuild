@@ -1,0 +1,21 @@
+menu "AWS IoT Demo Configuration"
+
+    config WIFI_SSID
+        string "WiFi SSID"
+        default "myssid"
+        help
+            SSID of the Wi-Fi network to connect to.
+
+    config WIFI_PASSWORD
+        string "WiFi Password"
+        default "mypassword"
+        help
+            Password for the Wi-Fi network.
+
+    config AWS_IOT_ENDPOINT
+        string "AWS IoT Endpoint"
+        default "a2luwggoioc93b-ats.iot.ap-south-1.amazonaws.com"
+        help
+            AWS IoT Core endpoint (from aws iot describe-endpoint).
+
+endmenu
