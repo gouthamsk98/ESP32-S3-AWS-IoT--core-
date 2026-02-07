@@ -1,170 +1,176 @@
-# ESP32-S3 AWS IoT Core — Dual Prototype
+# ESP32-S3 → AWS IoT Core (C & Rust)
 
-Two implementations of the same AWS IoT MQTT client for **ESP32-S3**, built in both **ESP-IDF (C)** and **Rust (esp-idf-svc)** for comparison.
+Same hardware, same cloud endpoint, two languages. This repo contains a working MQTT client for the ESP32-S3 that authenticates to AWS IoT Core using mutual TLS (X.509 certificates). I built it twice — once in C with ESP-IDF, once in Rust with `esp-idf-svc` — mostly to see where the trade-offs actually land in practice rather than in blog posts.
 
-## Project Structure
+Both versions do the same thing: connect to Wi-Fi, establish a TLS 1.2 session to AWS IoT, publish a heartbeat JSON every 5 seconds, and subscribe to a command topic. A status LED on GPIO 2 gives you visual feedback for connection state. Nothing fancy, but it covers the fundamentals you'd need for a real device.
+
+> **Note:** This is prototype-grade code. There's no OTA, no provisioning flow, no shadow support. It's meant as a starting point and a side-by-side comparison, not a production template.
+
+## What it does
+
+- **Wi-Fi STA** with retry logic (10 attempts before restart)
+- **MQTT over TLS 1.2** — mutual authentication on port 8883
+- **Publishes** `{"device":"esp32s3","msg_id":N,"status":"online"}` to `esp32/pub` every 5 s
+- **Subscribes** to `esp32/sub` and logs incoming messages over serial
+- **LED indicator** on GPIO 2 — high when MQTT is up, low on disconnect
+- **Auto-reconnect** on both Wi-Fi and MQTT drops
+
+## Repository layout
 
 ```
-iot-esp/
-├── certs/                      # AWS IoT certificates (gitignored)
-│   ├── AmazonRootCA1.pem       # Amazon Root CA
-│   ├── device-cert.pem         # Device certificate
-│   └── private.pem.key         # Device private key
-├── esp-idf-version/            # C/C++ implementation
+├── certs/                       # Your AWS IoT certs go here (gitignored)
+│   ├── AmazonRootCA1.pem
+│   ├── device-cert.pem
+│   └── private.pem.key
+├── esp-idf-version/             # C implementation (ESP-IDF v5.2+)
 │   ├── main/
-│   │   ├── aws_iot_demo.c      # Entry point
-│   │   ├── wifi.c / wifi.h     # Wi-Fi STA with retry logic
-│   │   ├── mqtt.c / mqtt.h     # MQTT + TLS mutual auth
-│   │   ├── Kconfig.projbuild   # Menuconfig options
-│   │   └── CMakeLists.txt      # Component with embedded certs
+│   │   ├── aws_iot_demo.c       # app_main entry point
+│   │   ├── wifi.c / wifi.h      # STA init + event handler
+│   │   ├── mqtt.c / mqtt.h      # Broker connection + pub/sub task
+│   │   ├── Kconfig.projbuild    # Wi-Fi creds via menuconfig
+│   │   └── CMakeLists.txt
 │   ├── CMakeLists.txt
 │   └── sdkconfig.defaults
-├── rust-version/               # Rust implementation
-│   ├── src/
-│   │   └── main.rs             # Wi-Fi + MQTT + TLS (single file)
-│   ├── .cargo/config.toml      # Xtensa target config
-│   ├── Cargo.toml
+├── rust-version/                # Rust implementation (esp-idf-svc)
+│   ├── src/main.rs              # Everything in one file
 │   ├── build.rs
+│   ├── Cargo.toml
+│   ├── rust-toolchain.toml
 │   └── sdkconfig.defaults
-├── .gitignore
+├── CONTRIBUTING.md
+├── LICENSE
 └── README.md
 ```
 
-## Features (Both Implementations)
+## Hardware
 
-| Feature | Details |
-|---------|---------|
-| **Wi-Fi** | STA mode with auto-reconnect |
-| **MQTT** | TLS mutual authentication (port 8883) |
-| **Publish** | JSON to `esp32/pub` every 5 seconds |
-| **Subscribe** | Listen on `esp32/sub`, log received messages |
-| **LED** | GPIO 2 — ON when connected, OFF on disconnect |
-| **Reconnect** | Automatic on Wi-Fi/MQTT disconnect |
-
-## AWS IoT Core Setup
-
-### Thing & Endpoint
-
-| Resource | Value |
-|----------|-------|
-| Thing Name | `esp32s3-prototype` |
-| Client ID | `esp32s3-prototype` |
-| Policy | `esp32s3-policy` |
-| Region | `ap-south-1` (Mumbai) |
-| Endpoint | `a2luwggoioc93b-ats.iot.ap-south-1.amazonaws.com` |
-
-### MQTT Topics
-
-| Topic | Direction | Description |
-|-------|-----------|-------------|
-| `esp32/pub` | Device → Cloud | Device publishes status JSON every 5s |
-| `esp32/sub` | Cloud → Device | Send commands to device |
-
-### Payload Format
-
-```json
-{
-  "device": "esp32s3",
-  "msg_id": 0,
-  "status": "online"
-}
-```
+Tested on a generic ESP32-S3-DevKitC-1 (N8R2). Any ESP32-S3 board with a USB-serial bridge should work — just check your serial port path. The only external connection is the onboard LED on GPIO 2; if your board maps it differently, update `LED_GPIO` / `gpio2` accordingly.
 
 ## Prerequisites
 
-### Tooling
+You'll need at least one of these toolchains depending on which version you want to build:
 
-| Tool | Version | Install |
-|------|---------|---------|
-| ESP-IDF | v5.2+ | [docs.espressif.com](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/) |
-| Rust + espup | Xtensa toolchain | `cargo install espup && espup install --targets esp32s3` |
-| espflash | 4.x | `cargo install espflash` |
-| AWS CLI | v2 | [aws.amazon.com/cli](https://aws.amazon.com/cli/) |
+**For the C build:**
+
+- [ESP-IDF v5.2+](https://docs.espressif.com/projects/esp-idf/en/latest/esp32s3/get-started/) installed and sourced
+
+**For the Rust build:**
+
+- Xtensa Rust toolchain via [espup](https://github.com/esp-rs/espup): `cargo install espup && espup install --targets esp32s3`
+- [espflash](https://github.com/esp-rs/espflash) for flashing: `cargo install espflash`
+
+**AWS side:**
+
+- An AWS IoT Thing registered in your account
+- A certificate + private key attached to the Thing with a policy that allows `iot:Connect`, `iot:Publish`, and `iot:Subscribe` on the relevant topics
+- Your account's ATS endpoint (find it under _Settings_ in the IoT console)
 
 ### Certificates
 
-Place your AWS IoT certificates in the `certs/` directory:
+Download or copy your certs into `certs/` at the project root:
 
-```bash
-certs/
-├── AmazonRootCA1.pem       # https://www.amazontrust.com/repository/AmazonRootCA1.pem
-├── device-cert.pem          # From AWS IoT Console → Create certificate
-└── private.pem.key          # From AWS IoT Console → Create certificate
+```
+certs/AmazonRootCA1.pem       # https://www.amazontrust.com/repository/AmazonRootCA1.pem
+certs/device-cert.pem          # From "Create certificate" in AWS IoT Console
+certs/private.pem.key          # Downloaded at certificate creation time
 ```
 
-## Build & Flash
+These are gitignored. Don't commit them.
 
-### ESP-IDF (C)
+## Building and flashing
+
+### C (ESP-IDF)
 
 ```bash
-# Source ESP-IDF environment
 source ~/esp/v5.2.3/esp-idf/export.sh
-
 cd esp-idf-version
 
-# Configure Wi-Fi credentials (interactive menu)
+# Set your Wi-Fi SSID and password
 idf.py menuconfig
-# → "AWS IoT Demo Configuration" → Set SSID & password
+# Navigate to: "AWS IoT Demo Configuration"
 
-# Build
 idf.py build
-
-# Flash and monitor (replace PORT with your serial port)
 idf.py -p /dev/ttyACM0 flash monitor
 ```
 
 ### Rust
 
 ```bash
-# Source Rust ESP environment
 source ~/export-esp.sh
-
 cd rust-version
 
-# Edit Wi-Fi credentials in src/main.rs:
-#   const WIFI_SSID: &str = "your_ssid";
-#   const WIFI_PASS: &str = "your_password";
-
-# Build
+# Edit WIFI_SSID and WIFI_PASS in src/main.rs before building
 cargo build
-
-# Flash and monitor
 espflash flash --monitor -p /dev/ttyACM0 target/xtensa-esp32s3-espidf/debug/rust-version
 ```
 
-### Flash Troubleshooting
+### Flashing issues
 
-If the ESP32-S3 doesn't connect for flashing:
-1. **Hold BOOT** button
-2. **Press RESET** while holding BOOT
-3. **Release BOOT**
+If the port isn't detected or flashing hangs, put the board into download mode manually:
+
+1. Hold **BOOT**
+2. Tap **RESET** while still holding BOOT
+3. Release **BOOT**
 4. Run the flash command
-5. After flashing, press **RESET** to boot normally
+5. Press **RESET** again after flashing to boot normally
 
-## Verify on AWS IoT Console
+This is standard for most ESP32-S3 boards without native USB-JTAG.
 
-1. Go to [AWS IoT MQTT Test Client](https://ap-south-1.console.aws.amazon.com/iot/home?region=ap-south-1#/test)
-2. **Subscribe** to `esp32/pub` → see device messages arriving every 5s
-3. **Publish** to `esp32/sub` with any JSON → see it logged on device serial monitor
+## AWS IoT configuration
 
-## Comparison
+For reference, here's the setup I used during development:
 
-| Aspect | ESP-IDF (C) | Rust (esp-idf-svc) |
-|--------|-------------|---------------------|
-| **Binary size** | ~900 KB | ~1.3 MB |
-| **Partition usage** | 86% of 1MB | 31% of 4MB |
-| **Build time (clean)** | ~2 min | ~6 min |
-| **Build time (incremental)** | ~5 sec | ~5 sec |
-| **Source files** | 6 files (modular) | 1 file (main.rs) |
-| **Lines of code** | ~180 LOC | ~130 LOC |
-| **Cert handling** | EMBED_TXTFILES (binary blob) | `include_str!` + null terminator |
-| **Wi-Fi config** | Kconfig menuconfig | Hardcoded constants |
-| **Error handling** | ESP_ERROR_CHECK macros | `?` operator + Result type |
-| **Memory safety** | Manual (C) | Compiler enforced (Rust) |
-| **Community/examples** | Extensive | Growing, fewer AWS IoT examples |
-| **AWS SDK** | Official C SDK available | No official SDK, uses esp-idf-svc |
-| **Debugging** | GDB + OpenOCD, mature | GDB + OpenOCD, less tooling |
+| Parameter  | Value                                             |
+| ---------- | ------------------------------------------------- |
+| Thing name | `esp32s3-prototype`                               |
+| Client ID  | `esp32s3-prototype`                               |
+| Policy     | `esp32s3-policy`                                  |
+| Region     | `ap-south-1`                                      |
+| Endpoint   | `a2luwggoioc93b-ats.iot.ap-south-1.amazonaws.com` |
+
+Topics:
+
+| Topic       | Direction                            |
+| ----------- | ------------------------------------ |
+| `esp32/pub` | Device → Cloud (heartbeat every 5 s) |
+| `esp32/sub` | Cloud → Device (commands)            |
+
+### Quick verification
+
+Open the [MQTT test client](https://ap-south-1.console.aws.amazon.com/iot/home?region=ap-south-1#/test) in the AWS console. Subscribe to `esp32/pub` — you should see messages arriving within a few seconds of the device booting. Publish a JSON payload to `esp32/sub` and check the serial monitor for the received message.
+
+## Observations and trade-offs
+
+After building both, here's what I actually noticed (your mileage will vary with different IDF/toolchain versions):
+
+|                    | ESP-IDF (C)                          | Rust (esp-idf-svc)                          |
+| ------------------ | ------------------------------------ | ------------------------------------------- |
+| Binary size        | ~900 KB                              | ~1.3 MB                                     |
+| Partition usage    | 86% of 1 MB app partition            | 31% of 4 MB app partition                   |
+| Clean build        | ~2 min                               | ~6 min                                      |
+| Incremental build  | ~5 s                                 | ~5 s                                        |
+| Source complexity  | 6 files, ~180 LOC total              | 1 file, ~130 LOC                            |
+| Cert embedding     | `EMBED_TXTFILES` in CMake            | `include_str!()` with null terminator trick |
+| Wi-Fi config       | Kconfig (menuconfig)                 | Hardcoded constants                         |
+| Error handling     | `ESP_ERROR_CHECK` macros             | `Result<T>` + `?` operator                  |
+| Memory safety      | You're on your own                   | Compiler-enforced                           |
+| Ecosystem maturity | Extensive examples, official AWS SDK | Growing, fewer AWS-specific references      |
+| Debug tooling      | GDB + OpenOCD, well-documented       | GDB + OpenOCD, works but less polished      |
+
+The Rust binary is larger partly because `esp-idf-svc` pulls in more of the IDF than you might use, and the default partition table gives it a 4 MB app slot. The C version is tighter but you're managing memory manually and the modular file structure adds boilerplate. For a project this small, either works fine. For a larger codebase with multiple developers, Rust's type system starts paying for itself pretty quickly.
+
+## Known limitations
+
+- No OTA update support
+- No AWS IoT Device Shadow integration
+- No fleet provisioning — certs are baked in at build time
+- Wi-Fi credentials are either in Kconfig (C) or hardcoded (Rust)
+- No power management or deep sleep — the device stays awake and publishing
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for the full text.

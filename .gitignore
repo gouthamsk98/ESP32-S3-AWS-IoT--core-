@@ -1,6 +1,7 @@
-# Certificates (sensitive)
+# Certificates and secrets — never commit these
 certs/*.pem
 certs/*.key
+certs/*.crt
 
 # ESP-IDF build artifacts
 esp-idf-version/build/
@@ -13,12 +14,13 @@ esp-idf-version/dependencies.lock
 rust-version/target/
 rust-version/.embuild/
 
-# IDE
+# IDE / editor
 .vscode/
 .idea/
 *.swp
 *.swo
 *~
+*.code-workspace
 
 # OS
 .DS_Store
